@@ -256,16 +256,48 @@ def SJF(df, burst_time_col=''):
     return df, avg_waiting_time, avg_turn_around_time
 
 def plot_turn_around_vs_waiting_time(package, extra_info = ''):
-    df1 = package[0][0].copy()
-    df2 = package[1][0].copy()
-    avg_waiting_time1 = package[0][1]
-    avg_turn_around_time1 = package[0][2]
-    avg_waiting_time2 = package[1][1]
-    avg_turn_around_time2 = package[1][2]
+    df1 = package[0][0].copy() # SJF data frame
+    df2 = package[1][0].copy() # FCFS data frame
+    avg_waiting_time1 = package[0][1] # SJF average waiting time
+    avg_turn_around_time1 = package[0][2] # SJF average turn around time
+    avg_waiting_time2 = package[1][1] # FCFS average waiting time
+    avg_turn_around_time2 = package[1][2] # FCFS average turn around time
     # re index the data frame make sure they start from 0, the real index is not 0
     df1.index = range(1, len(df1) + 1)
     df2.index = range(1, len(df2) + 1)
-    # plot waiting time only in Y axis and JobID in X axis , take job ID = index starting from 1
+    # plot waiting time and turn around time for each algorithm JobID in X axis, Time is Y axis
+    plt.plot(df1.index, df1['SJF waiting_time'], label='SJF waiting time', marker='o', linestyle='-')
+    plt.plot(df1.index, df1['SJF turn_around_time'], label='SJF turn around time', marker='o', linestyle='-')
+    # print the total waiting time and total turn around time of SJF on the side of the plot, first calculate the total waiting time and total turn around time
+    total_waiting_time1 = df1['SJF waiting_time'].sum()
+    total_turn_around_time1 = df1['SJF turn_around_time'].sum()
+
+    plt.text(0, avg_waiting_time1, f'Total Waiting Time SJF: {total_waiting_time1}', fontsize=12, color='blue')
+    plt.text(0, avg_turn_around_time1 + avg_waiting_time1/2, f'Total Turn Around Time SJF: {total_turn_around_time1}', fontsize=12, color='orange')
+    plt.xlabel('JobID')
+    plt.ylabel('Time as unit of time')
+    title = 'Waiting Time and Turn Around Time SJF'
+    if len(extra_info) != 0:
+        title = title + ' for ' + extra_info
+    plt.title(title)
+    plt.legend()
+    plt.show()
+    plt.plot(df2.index, df2['FCFS waiting_time'], label='FCFS waiting time', marker='o', linestyle='-')
+    plt.plot(df2.index, df2['FCFS turn_around_time'], label='FCFS turn around time', marker='o', linestyle='-')
+    # print the total waiting time and total turn around time of FCFS on the side of the plot, first calculate the total waiting time and total turn around time
+    total_waiting_time2 = df2['FCFS waiting_time'].sum()
+    total_turn_around_time2 = df2['FCFS turn_around_time'].sum()
+    plt.text(0, avg_waiting_time2, f'Total Waiting Time FCFS: {total_waiting_time2}', fontsize=12, color='blue')
+    plt.text(0, avg_turn_around_time2 + avg_turn_around_time2/2, f'Total Turn Around Time FCFS: {total_turn_around_time2}', fontsize=12, color='orange')
+    plt.xlabel('JobID')
+    plt.ylabel('Time as unit of time')
+    title = 'Waiting Time and Turn Around Time FCFS'
+    if len(extra_info) != 0:
+        title = title + ' for ' + extra_info
+    plt.title(title)
+    plt.legend()
+    plt.show()
+    # plot waiting time only in Y axis and JobID in X axis , take job ID = index starting from 1, JOBID is not the same between dataframes
     plt.plot(df1.index, df1['SJF waiting_time'], label='SJF waiting time', marker='o', linestyle='-')
     plt.plot(df2.index, df2['FCFS waiting_time'], label='FCFS waiting time', marker='o', linestyle='-')
     #print the average waiting time of each algorithm on the side of the plot
@@ -316,26 +348,23 @@ if __name__ == '__main__':
     linear_lib.train(X_train2, y_train2, X_test2, y_test2)
     # create a prediction dataframes for the two models
     y_pred_scratch = linear_scratch.predict(X_test1)
+    y_pred_scratch_train = linear_scratch.predict(X_train1)
     y_pred_lib = linear_lib.predict(X_test2)
+    y_pred_lib_train = linear_lib.predict(X_train2)
+    # merge dataframes
+    y_pred_scratch = pd.concat([y_pred_scratch_train, y_pred_scratch])
+    y_pred_lib = pd.concat([y_pred_lib_train, y_pred_lib])
     # denormalize the dataframes
     y_pred_scratch = denormlize_data(y_pred_scratch, mapping1)
     y_pred_lib = denormlize_data(y_pred_lib, mapping2)
     # Schedule the dataframes
-    df_scratch1, avg_waiting_time_scratch1, avg_turn_around_time_scratch1 = SJF(y_pred_scratch, 'RunTime ')
-    df_scratch2, avg_waiting_time_scratch2, avg_turn_around_time_scratch2 = FCFS(y_pred_scratch, 'RunTime ')
-
-    df_lib1, avg_waiting_time_lib1, avg_turn_around_time_lib1 = SJF(y_pred_lib, 'RunTime ')
-    df_lib2, avg_waiting_time_lib2, avg_turn_around_time_lib2 = FCFS(y_pred_lib, 'RunTime ')
-
+    df_scratch_SJF, avg_waiting_time_scratch1, avg_turn_around_time_scratch1 = SJF(y_pred_scratch, 'RunTime ')
+    df_scratch_FCFS, avg_waiting_time_scratch2, avg_turn_around_time_scratch2 = FCFS(y_pred_scratch, 'RunTime ')
+    df_lib_SJF, avg_waiting_time_lib1, avg_turn_around_time_lib1 = SJF(y_pred_lib, 'RunTime ')
+    df_lib_FCFS, avg_waiting_time_lib2, avg_turn_around_time_lib2 = FCFS(y_pred_lib, 'RunTime ')
     # PACKAGE the data to pass them to the plot function
-    package1 = [[df_scratch1, avg_waiting_time_scratch1, avg_turn_around_time_scratch1], [df_scratch2, avg_waiting_time_scratch2, avg_turn_around_time_scratch2]]
-    package2 = [[df_lib1, avg_waiting_time_lib1, avg_turn_around_time_lib1], [df_lib2, avg_waiting_time_lib2, avg_turn_around_time_lib2]]
-
+    package1 = [[df_scratch_SJF, avg_waiting_time_scratch1, avg_turn_around_time_scratch1], [df_scratch_FCFS, avg_waiting_time_scratch2, avg_turn_around_time_scratch2]]
+    package2 = [[df_lib_SJF, avg_waiting_time_lib1, avg_turn_around_time_lib1], [df_lib_FCFS, avg_waiting_time_lib2, avg_turn_around_time_lib2]]
     # PLOT
     plot_turn_around_vs_waiting_time(package1, "linear regression from scratch")
     plot_turn_around_vs_waiting_time(package2, "linear regression from library")
-
-
-
-
-

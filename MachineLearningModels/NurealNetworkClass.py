@@ -1,6 +1,6 @@
 import numpy as np
 import pandas as pd
-from DataPreProcess import data_preprocess
+from DataPreProcess import data_preprocess, apply_mapping, clean_df
 from sklearn.model_selection import train_test_split
 class NeuralNetwork:
     def __init__(self):
@@ -67,8 +67,13 @@ class NeuralNetwork:
             previous_neurons = self.layers[-1]
         self.layers.append(neurons)
         self.activations.append(activation)
-        self.weights.append(np.random.uniform(-0.5, 0.5, (neurons, previous_neurons)))
-        self.biases.append(np.random.uniform(-0.5, 0.5, (neurons, 1)))
+        if activation.lower() == "relu":
+            scale = np.sqrt(2.0 / previous_neurons)  # He init
+        else:  # "linear"
+            scale = np.sqrt(1.0 / previous_neurons)  # Xavier (fan_in)
+
+        self.weights.append(np.random.randn(neurons, previous_neurons) * scale)
+        self.biases.append(np.zeros((neurons, 1)))
         return f"Hidden layer number {len(self.layers)} added with {neurons} neurons and {activation} activation weights shape: {self.weights[-1].shape} biases shape: {self.biases[-1].shape}"
 
     def linear(self, x):
@@ -127,7 +132,7 @@ class NeuralNetwork:
         numpy array
             The derivative of the ReLU activation function.
         """
-        return x > 0
+        return (x > 0).astype(x.dtype)
 
     def mse_derivative(self, y_true, y_pred):
         """
@@ -144,8 +149,7 @@ class NeuralNetwork:
         numpy array
             The derivative of the mean squared error loss function.
         """
-        n = y_true.shape[0]
-        return (2/n) * (y_pred - y_true)
+        return 2.0 * (y_pred - y_true)
 
     def mae_derivative(self, y_true, y_pred):
         """
@@ -162,8 +166,7 @@ class NeuralNetwork:
         numpy array
             The derivative of the mean absolute error loss function.
         """
-        n = y_true.shape[0]
-        return (1/n) * np.sign(y_pred - y_true)
+        return np.sign(y_pred - y_true)
 
     def forward_propagation(self, X):
         """
@@ -214,47 +217,59 @@ class NeuralNetwork:
         :param learning_rate:
         :return: updated weights and biases
         """
-
+        # number of samples (columns)
+        N = y.shape[1]
         for i in range(len(self.layers) - 1, -1, -1):
             #print(f"layer {i + 1} shape: {self.weights[i].shape}")
             # handle output layer
             if i == len(self.layers) - 1:
-                # compute the derivative of the loss function
+                # 1) loss gradient
                 if loss_function.lower() == "mae":
                     dZ = self.mae_derivative(y, self.A[-1])
                 elif loss_function.lower() == "mse":
                     dZ = self.mse_derivative(y, self.A[-1])
-                """
-                # compute the derivative of the activation function
-                if self.activations[i].lower() == "linear":
-                    dZ = dZ
-                elif self.activations[i].lower() == "relu":
+                else:
+                    raise ValueError("loss function must be mae or mse")
+
+                # 2) chain the output activation derivative
+                act_last = self.activations[i].lower()
+                if act_last == "relu":
                     dZ = dZ * self.relu_derivative(self.Z[i])
-                """
-                dw = (1 / y.shape[0]) * dZ.dot(self.A[i-1].T)
-                db = (1 / y.shape[0]) * np.sum(dZ, axis=1, keepdims=True)
-                self.weights[i] = self.weights[i] - learning_rate * dw
-                self.biases[i] = self.biases[i] - learning_rate * db
+                elif act_last == "linear":
+                    pass  # derivative = 1
+                else:
+                    raise ValueError(f"Unsupported output activation: {act_last}")
+
+                # 3) grads
+                dw = dZ.dot(self.A[i - 1].T) / N
+                db = np.sum(dZ, axis=1, keepdims=True) / N
+
+                # step
+                self.weights[i] -= learning_rate * dw
+                self.biases[i] -= learning_rate * db
+
             # handle hidden layer after the input layer
             elif i == 0:
                 if self.activations[i].lower() == "linear":
                     dZ = self.weights[i + 1].T.dot(dZ)
                 elif self.activations[i].lower() == "relu":
                     dZ = self.weights[i + 1].T.dot(dZ) * self.relu_derivative(self.Z[i])
-                dw = (1 / y.shape[0]) * dZ.dot(X)
-                db = (1 / y.shape[0]) * np.sum(dZ, axis=1, keepdims=True)
-                self.weights[i] = self.weights[i] - learning_rate * dw
-                self.biases[i] = self.biases[i] - learning_rate * db
+                dw = dZ.dot(X) / N  # X is (N, D)
+                db = np.sum(dZ, axis=1, keepdims=True) / N
+
+                self.weights[i] -= learning_rate * dw
+                self.biases[i] -= learning_rate * db
             # handle hidden layers
             else:
                 if self.activations[i].lower() == "linear":
                     dZ = self.weights[i + 1].T.dot(dZ)
                 elif self.activations[i].lower() == "relu":
                     dZ = self.weights[i + 1].T.dot(dZ) * self.relu_derivative(self.Z[i])
-                dw = (1 / y.shape[0]) * dZ.dot(self.A[i-1].T)
-                db = (1 / y.shape[0]) * np.sum(dZ, axis=1, keepdims=True)
-                self.weights[i] = self.weights[i] - learning_rate * dw
-                self.biases[i] = self.biases[i] - learning_rate * db
+                dw = dZ.dot(self.A[i - 1].T) / N
+                db = np.sum(dZ, axis=1, keepdims=True) / N
+
+                self.weights[i] -= learning_rate * dw
+                self.biases[i] -= learning_rate * db
         #print(f"Layer {i + 1} dw shape: {dw.shape}, db shape: {db.shape}, dz shape: {dZ.shape}")
 
 
@@ -263,7 +278,7 @@ class NeuralNetwork:
 
 
 
-    def train(self, X, y, epochs, learning_rate, loss_function):
+    def train(self, X, y, epochs, learning_rate, loss_function, verbose=100):
         """
         Trains the neural network.
 
@@ -277,48 +292,77 @@ class NeuralNetwork:
         learning_rate: float
             The learning rate of the neural network.
         """
+        # force numeric arrays
+        X = np.asarray(X, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
 
-        # make sure the inputs are legal
-        if not isinstance(X, np.ndarray) or not isinstance(y, np.ndarray):
-            raise ValueError("X and y must be numpy arrays")
         if X.shape[0] != y.shape[0]:
             raise ValueError("X and y must have the same number of samples")
         if len(self.layers) < 2:
             raise ValueError("You must add at least Two layer to the neural network")
         if loss_function.lower() not in ["mae", "mse"]:
             raise ValueError("loss function must be mae or mse for now")
-        # train the neural network
-        self.forward_propagation(X)
+
+        Y = y.reshape(1, -1) if y.ndim == 1 else y.T
+
         for epoch in range(epochs):
-            self.backward_propagation(X, y, learning_rate, loss_function)
-            self.forward_propagation(X)
-            loss = self.mean_absolute_error(y, self.A[-1])
-            print(f"Epoch {epoch+1}/{epochs} - Loss: {loss}")
+            # 1) forward (fresh activations)
+            Y_hat = self.forward_propagation(X)
+
+            # 2) compute loss BEFORE update (matches these activations)
+            loss = (self.mean_absolute_error(Y, Y_hat) if loss_function.lower() == "mae"
+                    else self.mean_squared_error(Y, Y_hat))
+
+            # 3) backward + update (uses the same Y_hat stored in self.A)
+            self.backward_propagation(X, Y, learning_rate, loss_function)
+
+            # 4) logging (print every k epochs)
+            if verbose and ((epoch + 1) % verbose == 0 or epoch == 0 or epoch + 1 == epochs):
+                print(f"Epoch {epoch + 1}/{epochs} - {loss_function.upper()}: {loss:.6f}")
 
 if __name__ == '__main__':
     nn = NeuralNetwork()
     # seed for reproducibility
     np.random.seed(42)
+    # 0) raw load
     df = pd.read_csv('processes_datasets.csv')
-    df, mapping = data_preprocess(df, target_col=[
-        'SubmitTime', 'WaitTime', 'AverageCPUTimeUsed', 'Used Memory',
-        'ReqTime: ', 'ReqMemory', 'Status', 'UserID', 'RunTime '
-    ], samples=100)
-    X = df.drop('RunTime ', axis=1)
-    y = df['RunTime ']
-    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
-    print(X.shape[1])
-    print(nn.input_layer_add(X.shape[1]))
-    print(nn.add((64, "linear")))
-    print(nn.add((32, "linear")))
-    print(nn.add((16, "linear")))
-    print(nn.add((8, "linear")))
+    cols = ['SubmitTime', 'WaitTime', 'AverageCPUTimeUsed', 'Used Memory', 'ReqTime: ', 'ReqMemory', 'Status', 'UserID',
+            'RunTime ']
+    df = pd.read_csv('processes_datasets.csv')[cols]
+
+    # 1) clean BEFORE sampling
+    df = clean_df(df, cols_to_check=cols, treat_zero_as_missing=True)
+
+    # 2) sample 100, then split
+    df_s = df.sample(n=100, random_state=42)
+    X, y = df_s.drop('RunTime ', axis=1), df_s[['RunTime ']]
+    X_tr_df, X_te_df, y_tr_df, y_te_df = train_test_split(X, y, test_size=0.2, random_state=42)
+    train_df = pd.concat([X_tr_df, y_tr_df], axis=1)
+    test_df = pd.concat([X_te_df, y_te_df], axis=1)
+
+    # 3) fit preprocessing on TRAIN ONLY (no more row dropping here)
+    train_proc, mapping = data_preprocess(train_df, drop_nonpositive=False)
+    test_proc = apply_mapping(test_df, mapping)
+
+    # 4) to numpy
+    X_train = train_proc.drop('RunTime ', axis=1).to_numpy(dtype='float64')
+    y_train = train_proc['RunTime '].to_numpy(dtype='float64')
+    X_test = test_proc.drop('RunTime ', axis=1).to_numpy(dtype='float64')
+    y_test = test_proc['RunTime '].to_numpy(dtype='float64')
+    # reshape y to be a column vector
+    print(X_train.shape[1])
+    print(nn.input_layer_add(X_train.shape[1]))  # after preprocessing
+    print(nn.add((64, "relu")))
+    print(nn.add((32, "relu")))
+    print(nn.add((16, "relu")))
+    print(nn.add((8, "relu")))
     print(nn.add((1, "linear")))
     print(nn.layers)
     print(nn.activations)
-    print(X_train.to_numpy().shape)
-    #print(nn.forward_propagation(X_train.to_numpy()))
-    print(y_train.to_numpy().shape[0])
-    print(nn.train(X_train.to_numpy(), y_train.to_numpy(), 100, 0.1, "mae"))
-
+    print(X_train.shape)
+    print(y_train.shape[0])
+    print(nn.train(X_train, y_train, 10000, 0.001, "mse"))
+    y_pred_test = nn.forward_propagation(X_test)
+    test_loss = nn.mean_squared_error(y_test.reshape(1, -1), y_pred_test)
+    print("Final test loss:", test_loss)
 # TODO NEVER DO THIS AGAIN
