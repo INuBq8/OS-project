@@ -16,11 +16,13 @@ The models are trained on a real grid computing workload trace of about 400,000 
 |---|---|
 | Linear regression | From scratch (NumPy) |
 | Linear regression | scikit-learn |
-| Neural network | From scratch (NumPy) |
+| Neural network | TensorFlow / Keras |
 | Decision tree | scikit-learn |
 | Random forest | scikit-learn |
 | K-nearest neighbors | scikit-learn |
 | Support vector regression | scikit-learn |
+
+Separately, `NurealNetworkClass.py` contains a **neural network built from scratch in NumPy**, with its own forward propagation, backpropagation, ReLU activation and MSE/MAE loss functions. It runs as a standalone script and is not part of the main comparison.
 
 Models are evaluated by **mean absolute error (MAE)** on held-out test data, with plots comparing training and test error across all models.
 
